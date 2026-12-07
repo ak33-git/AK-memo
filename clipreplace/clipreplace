@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+# クリップボードの文字列を clipreplace.conf のルールで一括置換する(macOS)
+# 使い方: clipreplace -h
+
+import sys
+import subprocess
+from pathlib import Path
+
+conf = Path(__file__).resolve().parent / "clipreplace.conf"
+args = sys.argv[1:]
+
+OPTIONS = ("-s", "-d", "-h", "--help")
+
+USAGE = "Usage: clipreplace [-s before after | -d before | before after | -h]"
+
+HELP = f"""\
+クリップボードの文字列を、登録したルールで一括置換します。
+
+使い方:
+  clipreplace                  登録済みの全ルールで置換する
+  clipreplace BEFORE AFTER     その場限りで BEFORE を AFTER に置換する
+  clipreplace -s BEFORE AFTER  ルールを登録する(同じ BEFORE があれば上書き)
+  clipreplace -d BEFORE        ルールを削除する
+  clipreplace -h, --help       このヘルプを表示する
+
+ルールは上から順番に適用されます。
+設定ファイル: {conf}
+(1行1ルール、「置換前<TAB>置換後」の形式)"""
+
+
+def save(rules):
+    """ルールを設定ファイルに書き込む"""
+    conf.write_text(
+        "".join(f"{k}\t{v}\n" for k, v in rules.items()),
+        encoding="utf-8",
+    )
+
+
+# ヘルプ(設定ファイルが壊れていても表示できるよう、読み込みより先に処理)
+if args and args[0] in ("-h", "--help"):
+    print(HELP)
+    sys.exit(0)
+
+# 設定ファイルの読み込み(ファイルが無ければルール0件として扱う)
+rules = {}
+if conf.exists():
+    for line in conf.read_text(encoding="utf-8").splitlines():
+        if not line:
+            continue
+        if "\t" not in line or line.startswith("\t"):
+            sys.exit(f"Invalid rule: {line}")
+        before, after = line.split("\t", 1)
+        rules[before] = after
+
+# 引数による処理の分岐
+if len(args) == 3 and args[0] == "-s":
+    # ルールの登録・上書き
+    before, after = args[1:]
+    if not before or any(c in before + after for c in "\t\n\r"):
+        sys.exit("Invalid string")
+    rules[before] = after
+    save(rules)
+    sys.exit(0)
+
+elif len(args) == 2 and args[0] == "-d":
+    # ルールの削除
+    before = args[1]
+    if before not in rules:
+        sys.exit(f"No such rule: {before}")
+    del rules[before]
+    save(rules)
+    sys.exit(0)
+
+elif len(args) == 2 and args[0] and args[0] not in OPTIONS:
+    # その場限りの置換(登録済みルールは使わない)
+    rules = {args[0]: args[1]}
+
+elif len(args) != 0:
+    sys.exit(f"{USAGE}\n詳しくは clipreplace -h")
+
+# クリップボードの取得
+text = subprocess.check_output(["pbpaste"]).decode("utf-8")
+
+# 文字列の置換
+for before, after in rules.items():
+    text = text.replace(before, after)
+
+# クリップボードへの書き込み
+subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)

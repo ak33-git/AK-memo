@@ -1,0 +1,18 @@
+# Database
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Local configuration
+cliphis.conf
+
+# Unix domain socket
+*.sock
+
+# Python
+__pycache__/
+.venv/
+
+# macOS
+.DS_Store
